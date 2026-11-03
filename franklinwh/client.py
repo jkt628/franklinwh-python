@@ -677,6 +677,17 @@ class HttpClientFactory:
 class TokenFetcher(HttpClientFactory):
     """Fetches and refreshes authentication tokens for FranklinWH API."""
 
+    __cache: dict[str, Self] = {}
+    __lock = asyncio.Lock()
+
+    def __new__(cls, username: str, password: str) -> Self:
+        """A singleton by username."""
+        this = cls.__cache.get(username)
+        if not this:
+            this = super().__new__(cls)
+            cls.__cache[username] = this
+        return this
+
     def __init__(self, username: str, password: str) -> None:
         """Initialize the TokenFetcher with the provided username and password."""
         self.username = username
@@ -684,17 +695,28 @@ class TokenFetcher(HttpClientFactory):
         self.info: dict | None = None
 
     async def get_token(self):
-        """Fetch a new authentication token using the stored credentials.
+        """Fetch the authentication token.
 
+        Login when required.
         Store the intermediate account information in self.info.
         """
-        self.info = await self.fetch_token()
+        # try unlocked for speed since logged out is very rare, usually only initially.
+        # this may race briefly but will quickly settle.
+        if self.info is None:
+            async with self.__lock:
+                if self.info is None:
+                    self.info = await self.fetch_token()
         return self.info["token"]
 
     @staticmethod
     async def login(username: str, password: str):
         """Log in to the FranklinWH API and retrieve an authentication token."""
         await TokenFetcher(username, password).get_token()
+
+    async def logout(self) -> None:
+        """Force new login on next access."""
+        async with self.__lock:
+            self.info = None
 
     async def fetch_token(self) -> dict:
         """Log in to the FranklinWH API and retrieve account information."""
@@ -740,7 +762,6 @@ class Client(HttpClientFactory):
         self.fetcher = fetcher
         self.gateway = gateway
         self.url_base = url_base
-        self.token = ""
         self.snno = 0
         self.session = self.get_client()
         self._modes = {
@@ -808,7 +829,7 @@ class Client(HttpClientFactory):
                     url,
                     params=params,
                     headers={
-                        "loginToken": self.token,
+                        "loginToken": await self.fetcher.get_token(),
                         "Content-Type": "application/json",
                     },
                     data=payload,
@@ -823,7 +844,7 @@ class Client(HttpClientFactory):
                 await self.session.post(
                     url,
                     headers={
-                        "loginToken": self.token,
+                        "loginToken": await self.fetcher.get_token(),
                         "Content-Type": "application/x-www-form-urlencoded",
                         "optsource": "3",
                     },
@@ -843,7 +864,9 @@ class Client(HttpClientFactory):
         async def __get():
             return (
                 await self.session.get(
-                    url, params=params, headers={"loginToken": self.token}
+                    url,
+                    params=params,
+                    headers={"loginToken": await self.fetcher.get_token()},
                 )
             ).json()
 
@@ -851,7 +874,8 @@ class Client(HttpClientFactory):
 
     async def refresh_token(self):
         """Refresh the authentication token using the TokenFetcher."""
-        self.token = await self.fetcher.get_token()
+        await self.fetcher.logout()
+        return await self.fetcher.get_token()
 
     @time_cached(timedelta(days=1))
     async def get_accessories(self):
@@ -1103,7 +1127,10 @@ class Client(HttpClientFactory):
 
         res = await self.session.post(
             set_url,
-            headers={"loginToken": self.token, "Content-Type": "application/json"},
+            headers={
+                "loginToken": await self.fetcher.get_token(),
+                "Content-Type": "application/json",
+            },
             data=json.dumps(payload),
         )
         res.raise_for_status()
@@ -1268,7 +1295,7 @@ class UnknownMethodsClient(Client):
             + "hes-gateway/terminal/selectTerGatewayControlLoadByGatewayId"
         )
         params = {"id": self.gateway, "lang": "en_US"}
-        headers = {"loginToken": self.token}
+        headers = {"loginToken": await self.fetcher.get_token()}
         res = await self.session.get(url, params=params, headers=headers)
         return res.json()
 
@@ -1276,7 +1303,7 @@ class UnknownMethodsClient(Client):
         """Get the list of accessories connected to the gateway."""
         url = self.url_base + "hes-gateway/terminal/getIotAccessoryList"
         params = {"gatewayId": self.gateway, "lang": "en_US"}
-        headers = {"loginToken": self.token}
+        headers = {"loginToken": await self.fetcher.get_token()}
         res = await self.session.get(url, params=params, headers=headers)
         return res.json()
 
@@ -1284,6 +1311,6 @@ class UnknownMethodsClient(Client):
         """Get the list of equipment connected to the gateway."""
         url = self.url_base + "hes-gateway/manage/getEquipmentList"
         params = {"gatewayId": self.gateway, "lang": "en_US"}
-        headers = {"loginToken": self.token}
+        headers = {"loginToken": await self.fetcher.get_token()}
         res = await self.session.get(url, params=params, headers=headers)
         return res.json()
