@@ -671,7 +671,45 @@ class HttpClientFactory:
     @classmethod
     def get_client(cls) -> httpx.AsyncClient:
         """Create an AsyncClient via factory method."""
-        return cls.factory()
+        client = cls.factory()
+
+        # to enable detailed logging add this to configuration.yaml:
+        # logger:
+        #   logs:
+        #     franklinwh: debug
+
+        client.logger = logging.getLogger("franklinwh")
+        if client.logger.isEnabledFor(logging.DEBUG):
+
+            async def debug_request(request: httpx.Request):
+                body = request.content
+                if body and request.headers.get("Content-Type", "").startswith(
+                    "application/json"
+                ):
+                    body = json.dumps(json.loads(body), ensure_ascii=False)
+                client.logger.debug(
+                    "Request: %s %s %s %s",
+                    request.method,
+                    request.url,
+                    request.headers,
+                    body,
+                )
+                return request
+
+            async def debug_response(response: httpx.Response):
+                await response.aread()
+                client.logger.debug(
+                    "Response: %s %s %s %s",
+                    response.status_code,
+                    response.url,
+                    response.headers,
+                    response.json(),
+                )
+                return response
+
+            client.event_hooks["request"].append(debug_request)
+            client.event_hooks["response"].append(debug_response)
+        return client
 
 
 class TokenFetcher(HttpClientFactory):
@@ -776,44 +814,6 @@ class Client(HttpClientFactory):
             )
             for mode in (WorkMode.GENERATOR, WorkMode.DEBUG)
         }
-
-        # to enable detailed logging add this to configuration.yaml:
-        # logger:
-        #   logs:
-        #     franklinwh: debug
-
-        self.logger = logging.getLogger("franklinwh")
-        self.logger.debug("Session class: %s", type(self.session))
-        if self.logger.isEnabledFor(logging.DEBUG):
-
-            async def debug_request(request: httpx.Request):
-                body = request.content
-                if body and request.headers.get("Content-Type", "").startswith(
-                    "application/json"
-                ):
-                    body = json.dumps(json.loads(body), ensure_ascii=False)
-                self.logger.debug(
-                    "Request: %s %s %s %s",
-                    request.method,
-                    request.url,
-                    request.headers,
-                    body,
-                )
-                return request
-
-            async def debug_response(response: httpx.Response):
-                await response.aread()
-                self.logger.debug(
-                    "Response: %s %s %s %s",
-                    response.status_code,
-                    response.url,
-                    response.headers,
-                    response.json(),
-                )
-                return response
-
-            self.session.event_hooks["request"].append(debug_request)
-            self.session.event_hooks["response"].append(debug_response)
 
     # TODO(richo) Setup timeouts and deal with them gracefully.
     async def _post(self, url, payload, params: dict | None = None):
