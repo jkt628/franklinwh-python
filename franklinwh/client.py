@@ -680,7 +680,7 @@ class TokenFetcher(HttpClientFactory):
     __cache: dict[str, Self] = {}
     __lock = asyncio.Lock()
 
-    def __new__(cls, username: str, password: str) -> Self:
+    def __new__(cls, username: str, password: str, url_base: str) -> Self:
         """A singleton by username."""
         this = cls.__cache.get(username)
         if not this:
@@ -688,10 +688,11 @@ class TokenFetcher(HttpClientFactory):
             cls.__cache[username] = this
         return this
 
-    def __init__(self, username: str, password: str) -> None:
+    def __init__(self, username: str, password: str, url_base: str = DEFAULT_URL_BASE) -> None:
         """Initialize the TokenFetcher with the provided username and password."""
         self.username = username
         self.password = password
+        self.url_base = url_base
         self.info: dict | None = None
 
     async def get_token(self):
@@ -721,7 +722,7 @@ class TokenFetcher(HttpClientFactory):
     async def fetch_token(self) -> dict:
         """Log in to the FranklinWH API and retrieve account information."""
         url = (
-            DEFAULT_URL_BASE + "hes-gateway/terminal/initialize/appUserOrInstallerLogin"
+            self.url_base + "hes-gateway/terminal/initialize/appUserOrInstallerLogin"
         )
         form = {
             "account": self.username,
@@ -756,12 +757,11 @@ class Client(HttpClientFactory):
     """Client for interacting with FranklinWH gateway API."""
 
     def __init__(
-        self, fetcher: TokenFetcher, gateway: str, url_base: str = DEFAULT_URL_BASE
+        self, fetcher: TokenFetcher, gateway: str
     ) -> None:
         """Initialize the Client with the provided TokenFetcher, gateway ID, and optional URL base."""
         self.fetcher = fetcher
         self.gateway = gateway
-        self.url_base = url_base
         self.snno = 0
         self.session = self.get_client()
         self._modes = {
@@ -880,7 +880,7 @@ class Client(HttpClientFactory):
     @time_cached(timedelta(days=1))
     async def get_accessories(self):
         """Get the list of accessories connected to the gateway."""
-        url = self.url_base + "hes-gateway/common/getAccessoryList"
+        url = self.fetcher.url_base + "hes-gateway/common/getAccessoryList"
         # with no accessories this returns:
         # {"code":200,"message":"Query success!","result":[],"success":true,"total":0}
         return (await self._get(url))["result"]
@@ -895,7 +895,7 @@ class Client(HttpClientFactory):
     @time_cached(timedelta(hours=1))  # eventually consistent with changes via app
     async def get_tou_settings(self) -> dict[str, Any]:
         """Get the current Time of Use settings for the FranklinWH gateway."""
-        url = self.url_base + "hes-gateway/terminal/tou/getGatewayTouListV2"
+        url = self.fetcher.url_base + "hes-gateway/terminal/tou/getGatewayTouListV2"
         res = await self._post(url, None, {"showType": 1})
         return res.get("result", {})
 
@@ -947,7 +947,7 @@ class Client(HttpClientFactory):
         # refresh Storm Hedge
         self.get_modes.clear()
         hedge = (await self.get_tou_settings()).get("stromEn", 1)
-        url = self.url_base + "hes-gateway/terminal/tou/updateTouModeV2"
+        url = self.fetcher.url_base + "hes-gateway/terminal/tou/updateTouModeV2"
         payload = mode.payload(self.gateway, hedge)
         await self._post_form(url, payload)
         self.get_modes.clear()
@@ -968,7 +968,7 @@ class Client(HttpClientFactory):
             raise ValueError(
                 f"{soc} is out of range for {mode.name}: {mode.minSoc}-{mode.maxSoc}"
             )
-        url = self.url_base + "hes-gateway/terminal/tou/updateSocV2"
+        url = self.fetcher.url_base + "hes-gateway/terminal/tou/updateSocV2"
         params = {
             "soc": soc,
             "workMode": mode.workMode,
@@ -1038,7 +1038,7 @@ class Client(HttpClientFactory):
         return temp.replace('"DATA"', raw)
 
     async def _mqtt_send(self, payload):
-        url = DEFAULT_URL_BASE + "hes-gateway/terminal/sendMqtt"
+        url = self.fetcher.url_base + "hes-gateway/terminal/sendMqtt"
 
         res = await self._post(url, payload)
         if res["code"] == 102:
@@ -1058,7 +1058,7 @@ class Client(HttpClientFactory):
         status : GridStatus
             The desired grid status to set.
         """
-        url = self.url_base + "hes-gateway/terminal/updateOffgrid"
+        url = self.fetcher.url_base + "hes-gateway/terminal/updateOffgrid"
         payload = {
             "gatewayId": self.gateway,
             "offgridSet": int(status != GridStatus.NORMAL),
@@ -1074,7 +1074,7 @@ class Client(HttpClientFactory):
         ExportSettings
             The active export mode and optional kW cap.
         """
-        url = self.url_base + "hes-gateway/terminal/tou/getPowerControlSetting"
+        url = self.fetcher.url_base + "hes-gateway/terminal/tou/getPowerControlSetting"
         result = (await self._get(url))["result"]
         mode = ExportMode.from_flag(result["gridFeedMaxFlag"])
         feed_max = result.get("gridFeedMax", -1.0)
@@ -1098,8 +1098,8 @@ class Client(HttpClientFactory):
             Export power cap in kW (0.1-10000.0). None means unlimited.
             Ignored when mode is NO_EXPORT.
         """
-        get_url = self.url_base + "hes-gateway/terminal/tou/getPowerControlSetting"
-        set_url = self.url_base + "hes-gateway/terminal/tou/setPowerControlV2"
+        get_url = self.fetcher.url_base + "hes-gateway/terminal/tou/getPowerControlSetting"
+        set_url = self.fetcher.url_base + "hes-gateway/terminal/tou/setPowerControlV2"
 
         # Read current settings — endpoint requires all fields posted back
         current = (await self._get(get_url))["result"]
@@ -1141,7 +1141,7 @@ class Client(HttpClientFactory):
     @time_cached()
     async def get_composite_info(self):
         """Get composite information about the FranklinWH gateway."""
-        url = self.url_base + "hes-gateway/terminal/getDeviceCompositeInfo"
+        url = self.fetcher.url_base + "hes-gateway/terminal/getDeviceCompositeInfo"
         params = {"refreshFlag": 1}
         return (await self._get(url, params))["result"]
 
@@ -1153,7 +1153,7 @@ class Client(HttpClientFactory):
         enabled : bool
             True to enable the generator, False to disable it.
         """
-        url = self.url_base + "hes-gateway/terminal/updateIotGenerator"
+        url = self.fetcher.url_base + "hes-gateway/terminal/updateIotGenerator"
         payload = {"manuSw": 1 + int(enabled), "gatewayId": self.gateway, "opt": 1}
         await self._post(url, json.dumps(payload))
 
@@ -1167,7 +1167,7 @@ class Client(HttpClientFactory):
         - number of aGates, status (online/offline), model, firmware version, etc
         - connectivity type (4G/WiFi/Ethernet), etc
         """
-        url = DEFAULT_URL_BASE + "hes-gateway/terminal/getHomeGatewayList"
+        url = self.fetcher.url_base + "hes-gateway/terminal/getHomeGatewayList"
         return (await self._get(url))["result"]
 
     @time_cached(ttl=timedelta(seconds=5))
@@ -1262,7 +1262,7 @@ class Client(HttpClientFactory):
 
     async def get_unread_message_count(self) -> int:
         """Get the count of unread messages for the account."""
-        url = self.url_base + "hes-gateway/terminal/selectTerPushMessageUnreadCount"
+        url = self.fetcher.url_base + "hes-gateway/terminal/selectTerPushMessageUnreadCount"
         return (await self._get(url))["result"]
 
     async def get_messages(self, count: int = 1, page: int = 1) -> list[dict]:
@@ -1280,7 +1280,7 @@ class Client(HttpClientFactory):
         list[dict]
             A list of message dictionaries.
         """
-        url = self.url_base + "hes-gateway/terminal/selectTerPushMessageListApp"
+        url = self.fetcher.url_base + "hes-gateway/terminal/selectTerPushMessageListApp"
         params = {"pageSize": count, "pageNum": page}
         return (await self._get(url, params))["result"]
 
@@ -1291,7 +1291,7 @@ class UnknownMethodsClient(Client):
     async def get_controllable_loads(self):
         """Get the list of controllable loads connected to the gateway."""
         url = (
-            self.url_base
+            self.fetcher.url_base
             + "hes-gateway/terminal/selectTerGatewayControlLoadByGatewayId"
         )
         params = {"id": self.gateway, "lang": "en_US"}
@@ -1301,7 +1301,7 @@ class UnknownMethodsClient(Client):
 
     async def get_accessory_list(self):
         """Get the list of accessories connected to the gateway."""
-        url = self.url_base + "hes-gateway/terminal/getIotAccessoryList"
+        url = self.fetcher.url_base + "hes-gateway/terminal/getIotAccessoryList"
         params = {"gatewayId": self.gateway, "lang": "en_US"}
         headers = {"loginToken": await self.fetcher.get_token()}
         res = await self.session.get(url, params=params, headers=headers)
@@ -1309,7 +1309,7 @@ class UnknownMethodsClient(Client):
 
     async def get_equipment_list(self):
         """Get the list of equipment connected to the gateway."""
-        url = self.url_base + "hes-gateway/manage/getEquipmentList"
+        url = self.fetcher.url_base + "hes-gateway/manage/getEquipmentList"
         params = {"gatewayId": self.gateway, "lang": "en_US"}
         headers = {"loginToken": await self.fetcher.get_token()}
         res = await self.session.get(url, params=params, headers=headers)

@@ -8,7 +8,7 @@ import sys
 import time
 from typing import Any
 
-from franklinwh import Client, TokenFetcher
+from franklinwh import DEFAULT_URL_BASE, Client, TokenFetcher
 import jsonpickle
 
 
@@ -19,6 +19,12 @@ async def main():
         "--debug",
         action="store_true",
         help="Enable debug logging.",
+    )
+    parser.add_argument(
+        "--url",
+        type=str,
+        default=DEFAULT_URL_BASE,
+        help="The base URL for the FranklinWH API.",
     )
     parser.add_argument(
         "username",
@@ -43,8 +49,10 @@ async def main():
         logging.basicConfig()
         logging.getLogger("franklinwh").setLevel(logging.DEBUG)
         logging.getLogger("httpx").setLevel(logging.DEBUG)
+    if not args.url.endswith("/"):
+        args.url += "/"
 
-    fetcher = TokenFetcher(args.username, args.password)
+    fetcher = TokenFetcher(args.username, args.password, url_base=args.url)
     client = Client(fetcher, args.gateway)
     # verify also_clear and timed_cache contract
     client.get_modes.clear()
@@ -144,7 +152,7 @@ async def main():
             return fetcher.info
         args = functions[func]
         if func.startswith(("api-energy", "hes-gateway")):
-            return (await client._get(client.url_base + func, args))["result"]  # noqa: SLF001
+            return (await client._get(fetcher.url_base + func, args))["result"]  # noqa: SLF001
         if args is not None:
             return await getattr(client, func)(**args)
         return await getattr(client, func)()
