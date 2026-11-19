@@ -48,11 +48,17 @@ test = [
 Homepage = "https://github.com/jkt628/franklinwh-python"
 Issues = "https://github.com/jkt628/franklinwh-python/issues"
 
+[project.scripts]
+franklinwh-info = "bin.get_info:main"
+
 [tool.hatch.build]
 exclude = [
   "/env",
   ".*",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["franklinwh", "bin"]
 
 [tool.ruff]
 line-length = 120

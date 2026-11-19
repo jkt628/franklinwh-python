@@ -12,8 +12,8 @@ from franklinwh import DEFAULT_URL_BASE, Client, TokenFetcher
 import jsonpickle
 
 
-async def main():
-    """Do all the work."""
+async def async_main():
+    """The async version of main."""
     parser = argparse.ArgumentParser(description="Get FranklinWH installation info.")
     parser.add_argument(
         "--debug",
@@ -168,5 +168,10 @@ async def main():
     sys.exit(0)
 
 
+def main():
+    """The non-async version of main."""
+    asyncio.run(async_main())
+
+
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
