@@ -19,7 +19,7 @@ import time
 from typing import TYPE_CHECKING, Any, Final, Self
 import zlib
 
-import httpx
+import httpx2
 
 from .api import DEFAULT_URL_BASE, ISSUES_URL
 from .time_cached import also_clear, time_cached
@@ -657,19 +657,19 @@ class HttpClientFactory:
     """Factory to create AsyncClient."""
 
     @staticmethod
-    def default_get_client() -> httpx.AsyncClient:
+    def default_get_client() -> httpx2.AsyncClient:
         """Create an HTTP/2 AsyncClient."""
-        return httpx.AsyncClient(http2=True)
+        return httpx2.AsyncClient(http2=True)
 
-    factory: Callable[..., httpx.AsyncClient] = default_get_client
+    factory: Callable[..., httpx2.AsyncClient] = default_get_client
 
     @classmethod
-    def set_client_factory(cls, factory: Callable[..., httpx.AsyncClient]) -> None:
+    def set_client_factory(cls, factory: Callable[..., httpx2.AsyncClient]) -> None:
         """Set AsyncClient factory method."""
         cls.factory = factory
 
     @classmethod
-    def get_client(cls) -> httpx.AsyncClient:
+    def get_client(cls) -> httpx2.AsyncClient:
         """Create an AsyncClient via factory method."""
         client = cls.factory()
 
@@ -681,7 +681,7 @@ class HttpClientFactory:
         client.logger = logging.getLogger("franklinwh")
         if client.logger.isEnabledFor(logging.DEBUG):
 
-            async def debug_request(request: httpx.Request):
+            async def debug_request(request: httpx2.Request):
                 body = request.content
                 if body and request.headers.get("Content-Type", "").startswith(
                     "application/json"
@@ -696,7 +696,7 @@ class HttpClientFactory:
                 )
                 return request
 
-            async def debug_response(response: httpx.Response):
+            async def debug_response(response: httpx2.Response):
                 await response.aread()
                 client.logger.debug(
                     "Response: %s %s %s %s",
