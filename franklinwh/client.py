@@ -662,16 +662,20 @@ class HttpClientFactory:
         return httpx2.AsyncClient(http2=True)
 
     factory: Callable[..., httpx2.AsyncClient] = default_get_client
+    client: httpx2.AsyncClient | None = None
 
     @classmethod
     def set_client_factory(cls, factory: Callable[..., httpx2.AsyncClient]) -> None:
         """Set AsyncClient factory method."""
-        cls.factory = factory
+        HttpClientFactory.client = None
+        HttpClientFactory.factory = factory
 
     @classmethod
     def get_client(cls) -> httpx2.AsyncClient:
         """Create an AsyncClient via factory method."""
-        client = cls.factory()
+        if HttpClientFactory.client is not None:
+            return HttpClientFactory.client
+        HttpClientFactory.client = client = HttpClientFactory.factory()
 
         # to enable detailed logging add this to configuration.yaml:
         # logger:
@@ -768,8 +772,7 @@ class TokenFetcher(HttpClientFactory):
             "lang": "en_US",
             "type": 1,
         }
-        async with self.get_client() as client:
-            res = await client.post(url, data=form, timeout=10)
+        res = await self.get_client().post(url, data=form, timeout=10)
         res.raise_for_status()
         js = res.json()
 
