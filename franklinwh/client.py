@@ -718,15 +718,17 @@ class TokenFetcher(HttpClientFactory):
     __cache: dict[str, Self] = {}
     __lock = asyncio.Lock()
 
-    def __new__(cls, username: str, password: str, url_base: str) -> Self:
+    def __new__(cls, *args, **kwargs) -> Self:
         """A singleton by username."""
-        this = cls.__cache.get(username)
+        this = cls.__cache.get(args[0])
         if not this:
             this = super().__new__(cls)
-            cls.__cache[username] = this
+            cls.__cache[args[0]] = this
         return this
 
-    def __init__(self, username: str, password: str, url_base: str = DEFAULT_URL_BASE) -> None:
+    def __init__(
+        self, username: str, password: str, *, url_base: str = DEFAULT_URL_BASE
+    ) -> None:
         """Initialize the TokenFetcher with the provided username and password."""
         self.username = username
         self.password = password
@@ -759,9 +761,7 @@ class TokenFetcher(HttpClientFactory):
 
     async def fetch_token(self) -> dict:
         """Log in to the FranklinWH API and retrieve account information."""
-        url = (
-            self.url_base + "hes-gateway/terminal/initialize/appUserOrInstallerLogin"
-        )
+        url = self.url_base + "hes-gateway/terminal/initialize/appUserOrInstallerLogin"
         form = {
             "account": self.username,
             "password": hashlib.md5(bytes(self.password, "ascii")).hexdigest(),
@@ -794,9 +794,7 @@ async def retry(func, filter, refresh_func):
 class Client(HttpClientFactory):
     """Client for interacting with FranklinWH gateway API."""
 
-    def __init__(
-        self, fetcher: TokenFetcher, gateway: str
-    ) -> None:
+    def __init__(self, fetcher: TokenFetcher, gateway: str) -> None:
         """Initialize the Client with the provided TokenFetcher, gateway ID, and optional URL base."""
         self.fetcher = fetcher
         self.gateway = gateway
@@ -1098,7 +1096,9 @@ class Client(HttpClientFactory):
             Export power cap in kW (0.1-10000.0). None means unlimited.
             Ignored when mode is NO_EXPORT.
         """
-        get_url = self.fetcher.url_base + "hes-gateway/terminal/tou/getPowerControlSetting"
+        get_url = (
+            self.fetcher.url_base + "hes-gateway/terminal/tou/getPowerControlSetting"
+        )
         set_url = self.fetcher.url_base + "hes-gateway/terminal/tou/setPowerControlV2"
 
         # Read current settings — endpoint requires all fields posted back
@@ -1262,7 +1262,10 @@ class Client(HttpClientFactory):
 
     async def get_unread_message_count(self) -> int:
         """Get the count of unread messages for the account."""
-        url = self.fetcher.url_base + "hes-gateway/terminal/selectTerPushMessageUnreadCount"
+        url = (
+            self.fetcher.url_base
+            + "hes-gateway/terminal/selectTerPushMessageUnreadCount"
+        )
         return (await self._get(url))["result"]
 
     async def get_messages(self, count: int = 1, page: int = 1) -> list[dict]:
