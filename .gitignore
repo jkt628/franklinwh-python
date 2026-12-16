@@ -1,3 +1,4 @@
 # cspell:disable
 dist/
 __pycache__
+.envrc
